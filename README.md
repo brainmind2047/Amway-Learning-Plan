@@ -8,7 +8,8 @@ Self-study lessons and assessments for every product in the Amway **All Products
 - Each lesson covers what the product is, who it's for, how to use it, daily cost, conversation starters, answers to common doubts and what to recommend alongside
 - 540 multiple-choice questions; pass mark 80%; a 10-question test at the end of each track
 - Progress is saved in each learner's own browser
+- **Locked:** learners sign in with a login ID and password; each login sees only its assigned tracks, for a set time window. Manage logins at `#admin` (Manage access link in the footer)
 
-The whole app is one file, `index.html`, with no build step.
+Files: `index.html` (the app), `content.json` (lessons, encrypted per track with AES-256-GCM), `users.json` (logins, each encrypted with a key derived from its password). No build step; the access manager updates `users.json` (and `content.json` when lock keys change).
 
 Content is taken from the training guide (prices as on Jan 2026). This is a study aid, not an official Amway publication.
