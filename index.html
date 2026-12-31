@@ -189,6 +189,12 @@ details.obj .a{padding:0 14px 14px 36px;color:var(--ink)}
 .ctable thead th{background:var(--sunk);font-weight:700}
 .ctable td:first-child{font-weight:700;color:var(--ink-2);white-space:nowrap}
 .ctable td:last-child{background:color-mix(in srgb,var(--sc) 9%,transparent);font-weight:600}
+.ub{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-bottom:26px}
+.ub>div{background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--sc);border-radius:var(--r);padding:14px 16px;min-width:0}
+.ub h2{font-size:1.05rem;margin-bottom:8px}
+.ub ol{margin:0;padding-left:1.3em;display:grid;gap:7px}
+.ub li::marker{color:var(--sc);font-weight:700}
+.pdf-btn{gap:6px;font-size:.84rem}
 .who{display:flex;align-items:center;gap:8px;min-width:0}
 .who-name{font-size:.86rem;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:42vw}
 .gate{padding-block:40px 60px}
@@ -462,6 +468,83 @@ function viewTrack(slug){
   </div>`;
 }
 
+const hasUB = L => Array.isArray(L.uses) && L.uses.length && Array.isArray(L.benefits) && L.benefits.length;
+let jsPdfLoading = null;
+function loadJsPdf(){
+  if (window.jspdf) return Promise.resolve(window.jspdf);
+  if (!jsPdfLoading) jsPdfLoading = new Promise((res, rej) => {
+    const sc = document.createElement("script");
+    sc.src = "jspdf.umd.min.js";
+    sc.onload = () => res(window.jspdf); sc.onerror = () => { jsPdfLoading = null; rej(new Error("load")); };
+    document.head.appendChild(sc);
+  });
+  return jsPdfLoading;
+}
+// jsPDF's built-in fonts only cover Latin-1 (+ a few signs), so tidy the text
+const pdfText = t => String(t ?? "").replace(/₹\s?/g, "Rs. ").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/…/g, "...").replace(/≤/g, "<=").replace(/≥/g, ">=").replace(/×/g, "x").replace(/[^\x00-\xFF\u2122]/g, "");
+const hexRgb = h => { h = h.replace("#",""); if (h.length === 3) h = h.split("").map(c=>c+c).join(""); return [0,2,4].map(i => parseInt(h.slice(i,i+2),16)); };
+const PDF_COLORS = {nutrition:"#3d6b1f", herbs:"#2f4e9e", ayurveda:"#a0670f", xs:"#c94b33", artistry:"#1f86b8", attitude:"#1f8a66", personal:"#c9650c", home:"#8a4aa6", tech:"#c23c22"};
+async function productPdf(p, btn){
+  const label = btn.innerHTML; btn.disabled = true; btn.textContent = "Preparing…";
+  try {
+    const { jsPDF } = await loadJsPdf();
+    const L = p.lesson, doc = new jsPDF({ unit: "mm", format: "a4" });
+    const W = 210, M = 18, CW = W - 2*M, col = hexRgb(PDF_COLORS[p._s.slug] || "#2f6b2a");
+    let y = 0;
+    const need = h => { if (y + h > 280) { doc.addPage(); y = 20; } };
+    const para = (t, size, style, color, gap) => {
+      doc.setFont("helvetica", style || "normal"); doc.setFontSize(size); doc.setTextColor(...(color || [30,40,34]));
+      const lines = doc.splitTextToSize(pdfText(t), CW);
+      lines.forEach(ln => { need(size*0.45); doc.text(ln, M, y); y += size*0.45; });
+      y += gap ?? 2;
+    };
+    const list = (title, items) => {
+      need(18);
+      doc.setFillColor(...col); doc.rect(M, y-4.2, 2.2, 6, "F");
+      doc.setFont("helvetica","bold"); doc.setFontSize(13); doc.setTextColor(...col); doc.text(pdfText(title), M+5, y); y += 7;
+      items.forEach((it, i) => {
+        doc.setFont("helvetica","bold"); doc.setFontSize(11); doc.setTextColor(...col);
+        const lines = doc.splitTextToSize(pdfText(it), CW-9);
+        need(lines.length*5.2 + 2);
+        doc.text(String(i+1), M+1.5, y);
+        doc.setFont("helvetica","normal"); doc.setTextColor(30,40,34);
+        lines.forEach(ln => { doc.text(ln, M+8, y); y += 5.2; });
+        y += 2.2;
+      });
+      y += 3;
+    };
+    // header band
+    doc.setFillColor(...col); doc.rect(0, 0, W, 34, "F");
+    doc.setTextColor(255,255,255); doc.setFont("helvetica","bold"); doc.setFontSize(8.5);
+    doc.text(pdfText((p.brand || p._s.name).toUpperCase() + "  ·  " + p._s.name.toUpperCase()), M, 11);
+    doc.setFontSize(19);
+    const tl = doc.splitTextToSize(pdfText(p.name), CW);
+    doc.text(tl.slice(0,2), M, 20);
+    y = 34 + 10;
+    if (p.oneLiner) para(p.oneLiner, 12, "normal", [60,72,64], 5);
+    list("3 ways to use it", L.uses);
+    list("3 key benefits", L.benefits);
+    const facts = [["How to use", L.howToUse], ["Pack", L.packSize], ["Daily cost", L.dailyCost], ["Storage", L.storage]].filter(f => f[1]);
+    if (facts.length) {
+      need(14); doc.setDrawColor(210,220,208); doc.line(M, y-2, W-M, y-2); y += 4;
+      facts.forEach(([k,v]) => { doc.setFont("helvetica","bold"); doc.setFontSize(9); doc.setTextColor(90,104,94); need(10); doc.text(k.toUpperCase(), M, y); y += 4.6; para(v, 10.5, "normal", [30,40,34], 3); });
+    }
+    // footer on every page
+    const n = doc.getNumberOfPages();
+    for (let i = 1; i <= n; i++) {
+      doc.setPage(i); doc.setFont("helvetica","normal"); doc.setFontSize(7.8); doc.setTextColor(120,130,124);
+      doc.text(doc.splitTextToSize(pdfText("Study aid made from the Amway All Products Training Guide 2026 and Nutrilite Ayurveda materials. Not an official Amway publication. Claims as printed in the source; follow the product label."), CW), M, 286);
+      doc.text(pdfText("Prepared for " + CTX.name + "  ·  Amway Learning Plan  ·  " + new Date().toLocaleDateString("en-IN")), M, 292.5);
+    }
+    const fname = pdfText(p.name).replace(/\u2122/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-uses-benefits.pdf";
+    doc.save(fname);
+    btn.innerHTML = label;
+  } catch (e) {
+    btn.textContent = "Couldn't make the PDF. Check your connection and tap again.";
+    setTimeout(() => { btn.innerHTML = label; }, 4000);
+  } finally { btn.disabled = false; }
+}
+
 function sec(title, body){ return body ? `<section class="sec"><h2>${title}</h2>${body}</section>` : ""; }
 
 function viewLesson(id){
@@ -482,10 +565,11 @@ function viewLesson(id){
       <div class="label">${esc(p.brand||p._s.name)}${p.subgroup ? " · " + esc(p.subgroup) : ""} · Lesson ${idx+1} of ${items.length}</div>
       <h1>${esc(p.name)}</h1>
       ${has(p.oneLiner) ? `<p class="one">${esc(p.oneLiner)}</p>` : ""}
-      <div class="row" style="margin-top:12px">${chip(p.id)}<span class="muted" style="font-size:.9rem">About ${minutes(p)} min read · ${(p.quiz||[]).length}-question assessment</span></div>
+      <div class="row" style="margin-top:12px">${chip(p.id)}<span class="muted" style="font-size:.9rem">About ${minutes(p)} min read · ${(p.quiz||[]).length}-question assessment</span>${hasUB(L) ? `<button class="pill pdf-btn" type="button" data-pdf="${p.id}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5M4 19h16"/></svg>Download PDF</button>` : ""}</div>
     </header>
     ${has(p.updateNote) && byId[p.updateNote.to] ? `<div class="update-note" role="note"><p><b>This product has moved to Nutrilite Ayurveda.</b> ${esc(p.updateNote.text)}</p><a class="btn" href="#learn-${p.updateNote.to}">Open the new lesson</a></div>` : ""}
     ${facts.length ? `<div class="facts">${facts.map(([k,v]) => `<div><div class="label">${k}</div><div class="v">${esc(v)}</div></div>`).join("")}</div>` : ""}
+    ${hasUB(L) ? `<section class="ub" aria-label="Uses and benefits"><div><h2>3 ways to use it</h2><ol>${L.uses.map(x=>`<li>${esc(x)}</li>`).join("")}</ol></div><div><h2>3 key benefits</h2><ol>${L.benefits.map(x=>`<li>${esc(x)}</li>`).join("")}</ol></div></section>` : ""}
     ${sec("What it is", has(L.whatItIs) ? `<p>${esc(L.whatItIs)}</p>` : "")}
     ${(has(L.didYouKnow)||has(L.indiaFact)) ? `<div class="callout">${has(L.didYouKnow)?`<div><div class="label">Did you know</div><p>${esc(L.didYouKnow)}</p></div>`:""}${has(L.indiaFact)?`<div><div class="label">In India</div><p class="stat">${esc(L.indiaFact)}</p></div>`:""}</div>` : ""}
     ${sec("Why it matters", has(L.whyItMatters) && list(L.whyItMatters))}
@@ -501,11 +585,13 @@ function viewLesson(id){
     <div class="l-foot">
       <div class="row">
         <a class="btn" href="#quiz-${p.id}">Take the assessment</a>
+        ${hasUB(L) ? `<button class="btn ghost" type="button" data-pdf="${p.id}">Download PDF</button>` : ""}
       </div>
       ${nxt ? `<a class="pill" href="#learn-${nxt.id}">Next: ${esc(nxt.name)} →</a>` : `<a class="pill" href="#test-${p._s.slug}">Track test →</a>`}
     </div>
   </div>`;
   if (!rec(p.id).read) { prog[p.id].read = true; save(); }
+  app.querySelectorAll("[data-pdf]").forEach(b => b.addEventListener("click", () => productPdf(p, b)));
 }
 
 function shuffle(a){ a = a.slice(); for (let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
