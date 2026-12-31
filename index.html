@@ -752,7 +752,7 @@ render();
       <form class="gate-card" id="signin" novalidate>
         <div class="label">Product Learning Plan</div>
         <h1>Sign in</h1>
-        <p class="muted">Use the login ID and password your trainer gave you. You'll see the tracks assigned to you.</p>
+        <p class="muted">Use the login ID and password your trainer gave you. You'll see the tracks assigned to you. Admin: use the login ID <b>admin</b>.</p>
         ${message ? `<p class="gate-msg ${message.kind || "bad"}" role="alert">${esc(message.text)}</p>` : ""}
         <label for="lid">Login ID</label>
         <input id="lid" name="lid" autocomplete="username" autocapitalize="none" spellcheck="false" required>
@@ -772,6 +772,13 @@ render();
       const btn = document.getElementById("signinBtn"); btn.disabled = true; btn.textContent = "Checking…";
       try {
         const fresh = await loadUsers();
+        if (id.toLowerCase() === "admin") {
+          let k;
+          try { k = await V.passKey(pw, fresh.admin.salt); await adminUnlock(fresh, k); }
+          catch (e) { throw Object.assign(new Error("bad"), { code: "bad" }); }
+          if (ss) store.set(ADMIN_SESSION, { k: await V.exportKey(k) }, ss);
+          return viewAdmin();
+        }
         const lookup = await V.lookupId(id);
         const entry = fresh.users[lookup];
         if (!entry) throw Object.assign(new Error("bad"), { code: "bad" });
@@ -1076,6 +1083,7 @@ render();
         if (!$("fStart").value || !$("fEnd").value) return err("Choose start and end dates.");
         const start = fromDateInput($("fStart").value), end = fromDateInput($("fEnd").value, true);
         if (end < start) return err("The end date is before the start date.");
+        if (id === "admin") return err("\"admin\" is reserved for you. Pick another login ID.");
         if (ed.isNew && A.people.some(p => p.id === id)) return err("That login ID is already used. Pick another.");
         $("fSave").disabled = true; $("fSave").textContent = "Saving…";
         const lookup = await writePerson({ id, name, password: pw, tracks, start, end, created: ed.created, note: $("fNote").value.trim() });
